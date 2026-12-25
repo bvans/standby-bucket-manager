@@ -7,5 +7,6 @@ data class AppItem(
     val label: String,
     val icon: Drawable?,
     val isSystem: Boolean,
-    val bucket: StandbyBucket
+    val bucket: StandbyBucket,
+    val pushInfo: PushInfo = PushInfo()
 )

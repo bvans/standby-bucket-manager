@@ -2,7 +2,10 @@ package com.bvans.standbybucket
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -22,12 +25,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: AppAdapter
 
     private var allApps: List<AppItem> = emptyList()
-    private var selectedFilterCode: Int? = null
+    private var fcmStatus: FcmStatus = FcmStatus()
+    private var selectedBucketCode: Int? = null
+    private var pushFilterMode: Int = PUSH_FILTER_ALL
+    private var isFcmTab: Boolean = false
 
     private val requestCodeShizuku = 1001
 
     private val binderListener = Shizuku.OnBinderReceivedListener {
-        runOnUiThread { updateStatusUi(); if (ShizukuShell.hasPermission()) loadApps() }
+        runOnUiThread { updateStatusUi(); if (ShizukuShell.hasPermission()) loadAllData() }
     }
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         runOnUiThread { updateStatusUi() }
@@ -36,7 +42,7 @@ class MainActivity : AppCompatActivity() {
         if (code == requestCodeShizuku) {
             runOnUiThread {
                 updateStatusUi()
-                if (result == PackageManager.PERMISSION_GRANTED) loadApps()
+                if (result == PackageManager.PERMISSION_GRANTED) loadAllData()
             }
         }
     }
@@ -49,7 +55,7 @@ class MainActivity : AppCompatActivity() {
         binding.toolbar.inflateMenu(R.menu.main_menu)
         binding.toolbar.setOnMenuItemClickListener { menuItem ->
             if (menuItem.itemId == R.id.action_help) {
-                showHelpDialog()
+                if (isFcmTab) showFcmGuideDialog() else showHelpDialog()
                 true
             } else {
                 false
@@ -60,21 +66,24 @@ class MainActivity : AppCompatActivity() {
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
         binding.recyclerView.adapter = adapter
 
-        binding.swipeRefresh.setOnRefreshListener { loadApps() }
+        binding.swipeRefresh.setOnRefreshListener { loadAllData() }
         binding.actionButton.setOnClickListener {
             if (!ShizukuShell.isAvailable()) {
                 Toast.makeText(this, R.string.shizuku_not_running, Toast.LENGTH_SHORT).show()
             } else if (!ShizukuShell.hasPermission()) {
                 Shizuku.requestPermission(requestCodeShizuku)
             } else {
-                loadApps()
+                loadAllData()
             }
         }
 
+        binding.fcmGuideButton.setOnClickListener { showFcmGuideDialog() }
+
         binding.searchInput.doAfterTextChanged { applyFilter() }
         binding.systemSwitch.setOnCheckedChangeListener { _, _ -> applyFilter() }
+
         binding.filterChips.setOnCheckedStateChangeListener { _, checkedIds ->
-            selectedFilterCode = when (checkedIds.firstOrNull()) {
+            selectedBucketCode = when (checkedIds.firstOrNull()) {
                 R.id.chipActive -> StandbyBucket.ACTIVE.code
                 R.id.chipWorking -> StandbyBucket.WORKING_SET.code
                 R.id.chipFrequent -> StandbyBucket.FREQUENT.code
@@ -85,13 +94,31 @@ class MainActivity : AppCompatActivity() {
             applyFilter()
         }
 
+        binding.pushFilterChips.setOnCheckedStateChangeListener { _, checkedIds ->
+            pushFilterMode = when (checkedIds.firstOrNull()) {
+                R.id.chipPushFcm -> PUSH_FILTER_FCM
+                R.id.chipPushMi -> PUSH_FILTER_MIPUSH
+                R.id.chipPushIssue -> PUSH_FILTER_ISSUE
+                else -> PUSH_FILTER_ALL
+            }
+            applyFilter()
+        }
+
+        binding.bottomNav.setOnItemSelectedListener { item ->
+            isFcmTab = item.itemId == R.id.tab_fcm
+            updateTabUi()
+            applyFilter()
+            true
+        }
+
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
         Shizuku.addRequestPermissionResultListener(permissionListener)
 
+        updateTabUi()
         updateStatusUi()
         if (ShizukuShell.hasPermission()) {
-            loadApps()
+            loadAllData()
         }
     }
 
@@ -100,6 +127,13 @@ class MainActivity : AppCompatActivity() {
         Shizuku.removeBinderDeadListener(binderDeadListener)
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         super.onDestroy()
+    }
+
+    private fun updateTabUi() {
+        binding.toolbar.title = if (isFcmTab) "推送诊断 (FCM / MiPush)" else getString(R.string.app_name)
+        binding.fcmCard.visibility = if (isFcmTab) View.VISIBLE else View.GONE
+        binding.pushChipsScroll.visibility = if (isFcmTab) View.VISIBLE else View.GONE
+        binding.bucketChipsScroll.visibility = if (isFcmTab) View.GONE else View.VISIBLE
     }
 
     private fun updateStatusUi() {
@@ -122,17 +156,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadApps() {
+    private fun renderFcmCard(status: FcmStatus) {
+        val badgeBg = binding.fcmBadge.background.mutate() as? GradientDrawable
+        when {
+            !status.connected -> {
+                binding.fcmBadge.text = "未连接"
+                badgeBg?.setColor(Color.parseColor("#C62828"))
+            }
+            status.connects >= 30 || status.failedLogins > 0 -> {
+                binding.fcmBadge.text = "已连接 · 重连偏多"
+                badgeBg?.setColor(Color.parseColor("#EF6C00"))
+            }
+            else -> {
+                binding.fcmBadge.text = "已连接"
+                badgeBg?.setColor(Color.parseColor("#2E7D32"))
+            }
+        }
+        val wlText = if (status.gmsInDozeWhitelist) "在白名单（正常）" else "不在白名单（建议保留）"
+        binding.fcmDetails.text = buildString {
+            appendLine("服务器：${status.endpoint}")
+            appendLine("在线时长：${status.connectTime}  ·  重连：${status.connects} 次  ·  失败：${status.failedLogins} 次")
+            appendLine("心跳：${status.heartbeat}")
+            append("GMS Doze 白名单：$wlText")
+        }
+    }
+
+    private fun loadAllData() {
         if (!ShizukuShell.hasPermission()) {
             binding.swipeRefresh.isRefreshing = false
             return
         }
         binding.swipeRefresh.isRefreshing = true
         lifecycleScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
+            val (loadedFcm, loadedApps) = withContext(Dispatchers.IO) {
+                val fcm = FcmInspector.fetchSystemFcmStatus()
                 val buckets = ShizukuShell.fetchAllBuckets()
+                val pushMap = FcmInspector.inspectAllAppsPushSupport(packageManager)
                 val pm = packageManager
-                pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
                     .map { info ->
                         val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
                             (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
@@ -142,29 +203,61 @@ class MainActivity : AppCompatActivity() {
                             label = pm.getApplicationLabel(info).toString(),
                             icon = runCatching { pm.getApplicationIcon(info) }.getOrNull(),
                             isSystem = isSystem,
-                            bucket = StandbyBucket.fromCode(code)
+                            bucket = StandbyBucket.fromCode(code),
+                            pushInfo = pushMap[info.packageName] ?: PushInfo()
                         )
                     }
-                    .sortedWith(compareBy<AppItem> { it.isSystem }.thenBy { it.label.lowercase() })
+                    .sortedWith(
+                        compareByDescending<AppItem> { it.pushInfo.hasDisabledPushComponent }
+                            .thenBy { it.isSystem }
+                            .thenBy { it.label.lowercase() }
+                    )
+                fcm to apps
             }
-            allApps = loaded
+            fcmStatus = loadedFcm
+            allApps = loadedApps
+            renderFcmCard(fcmStatus)
             binding.swipeRefresh.isRefreshing = false
             applyFilter()
         }
+    }
+
+    private fun hasPushIssue(item: AppItem): Boolean {
+        val p = item.pushInfo
+        return p.hasDisabledPushComponent ||
+            (p.supportsAnyPush && (!p.notificationsGranted ||
+                item.bucket == StandbyBucket.RARE ||
+                item.bucket == StandbyBucket.RESTRICTED))
     }
 
     private fun applyFilter() {
         val query = binding.searchInput.text?.toString()?.trim()?.lowercase().orEmpty()
         val showSystem = binding.systemSwitch.isChecked
         val filtered = allApps.filter { item ->
-            (showSystem || !item.isSystem) &&
-                (selectedFilterCode == null || item.bucket.code == selectedFilterCode) &&
-                (query.isEmpty() ||
-                    item.label.lowercase().contains(query) ||
-                    item.packageName.lowercase().contains(query))
+            val matchSystem = showSystem || !item.isSystem
+            val matchQuery = query.isEmpty() ||
+                item.label.lowercase().contains(query) ||
+                item.packageName.lowercase().contains(query)
+            val matchTab = if (isFcmTab) {
+                when (pushFilterMode) {
+                    PUSH_FILTER_FCM -> item.pushInfo.supportsFcm
+                    PUSH_FILTER_MIPUSH -> item.pushInfo.supportsMiPush
+                    PUSH_FILTER_ISSUE -> hasPushIssue(item)
+                    else -> item.pushInfo.supportsAnyPush
+                }
+            } else {
+                selectedBucketCode == null || item.bucket.code == selectedBucketCode
+            }
+            matchSystem && matchQuery && matchTab
         }
         adapter.submitList(filtered)
-        binding.countText.text = "显示 ${filtered.size} / ${allApps.size} 个应用"
+        val fcmCount = allApps.count { it.pushInfo.supportsFcm }
+        val miCount = allApps.count { it.pushInfo.supportsMiPush }
+        binding.countText.text = if (isFcmTab) {
+            "显示 ${filtered.size} 个应用（总计 FCM: $fcmCount · MiPush: $miCount）"
+        } else {
+            "显示 ${filtered.size} / ${allApps.size} 个应用"
+        }
     }
 
     private fun showHelpDialog() {
@@ -172,6 +265,25 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.bucket_help_title)
             .setMessage(R.string.bucket_help_body)
             .setPositiveButton("知道了", null)
+            .show()
+    }
+
+    private fun showFcmGuideDialog() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("什么是 FCM？新手 1 分钟看懂")
+            .setMessage(
+                "1. FCM（Firebase Cloud Messaging）是 Google 提供的系统级统一推送通道。\n" +
+                    "   海外 App（如汇丰香港、PayPal、WhatsApp、Wise）大多靠它收消息。\n\n" +
+                    "2. 为什么省电？\n" +
+                    "   所有支持 FCM 的 App 共用 Google Play 服务的一条长连接（mtalk.google.com:5228），不需要每个 App 自己常驻后台。\n\n" +
+                    "3. 在国内收不到推送通常查这 3 点：\n" +
+                    "   • 顶部状态是否「已连接」（若重连几十/上百次，检查代理节点是否稳定）；\n" +
+                    "   • 目标 App 的通知权限是否开启、standby-bucket 是否为 Working (20) 或 Active (10)；\n" +
+                    "   • 目标 App 的推送组件（FCM / MiPush）是否被意外禁用。\n\n" +
+                    "4. 关于 FCM Token 是否获取/过期：\n" +
+                    "   每个应用的 Token 存放在各自私有 /data/data 目录及 Google 服务端。Shizuku 仅拥有 ADB shell 权限（非 Root），按 Android 沙盒规则无法读取其他应用的私有 Token，因此本页重点提供系统通道状态、组件健康度与权限/分组一键修复。"
+            )
+            .setPositiveButton("明白了", null)
             .show()
     }
 
@@ -189,8 +301,20 @@ class MainActivity : AppCompatActivity() {
             var selectedIdx = checkedIdx.coerceAtLeast(0)
             val toggleLabel = if (bgMode == "allow") "限制后台 (ignore)" else "允许后台 (allow)"
 
-            MaterialAlertDialogBuilder(this@MainActivity)
-                .setTitle("${item.label}\n${item.packageName}")
+            val pushSummary = buildString {
+                append("推送支持：")
+                val parts = mutableListOf<String>()
+                if (item.pushInfo.supportsFcm) parts.add("FCM")
+                if (item.pushInfo.supportsMiPush) parts.add("MiPush")
+                append(if (parts.isEmpty()) "未检测到" else parts.joinToString(" + "))
+                append(" | 通知：${if (item.pushInfo.notificationsGranted) "已开" else "已关"}")
+                if (item.pushInfo.hasDisabledPushComponent) {
+                    append("\n⚠ 已禁用的推送组件：${item.pushInfo.disabledPushComponents.joinToString(", ")}")
+                }
+            }
+
+            val builder = MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("${item.label}\n${item.packageName}\n$pushSummary")
                 .setSingleChoiceItems(labels, checkedIdx) { _, which -> selectedIdx = which }
                 .setPositiveButton("应用分组") { _, _ ->
                     val target = buckets[selectedIdx]
@@ -220,7 +344,25 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                .setNeutralButton("$toggleLabel\n(当前:$bgMode)") { _, _ ->
+
+            if (item.pushInfo.hasDisabledPushComponent) {
+                builder.setNeutralButton("一键启用推送组件") { _, _ ->
+                    lifecycleScope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            item.pushInfo.disabledPushComponents.all { comp ->
+                                ShizukuShell.enableComponent(item.packageName, comp).exitCode == 0
+                            }
+                        }
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (ok) "已启用全部被禁用的推送组件" else "部分组件启用失败",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        loadAllData()
+                    }
+                }
+            } else {
+                builder.setNeutralButton("$toggleLabel\n(当前:$bgMode)") { _, _ ->
                     val nextMode = if (bgMode == "allow") "ignore" else "allow"
                     lifecycleScope.launch {
                         val res = withContext(Dispatchers.IO) {
@@ -234,8 +376,16 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
-                .setNegativeButton("取消", null)
-                .show()
+            }
+
+            builder.setNegativeButton("取消", null).show()
         }
+    }
+
+    companion object {
+        private const val PUSH_FILTER_ALL = 0
+        private const val PUSH_FILTER_FCM = 1
+        private const val PUSH_FILTER_MIPUSH = 2
+        private const val PUSH_FILTER_ISSUE = 3
     }
 }

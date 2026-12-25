@@ -1,7 +1,9 @@
 package com.bvans.standbybucket
 
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
@@ -20,7 +22,8 @@ class AppAdapter(
         override fun areContentsTheSame(oldItem: AppItem, newItem: AppItem) =
             oldItem.label == newItem.label &&
                 oldItem.isSystem == newItem.isSystem &&
-                oldItem.bucket == newItem.bucket
+                oldItem.bucket == newItem.bucket &&
+                oldItem.pushInfo == newItem.pushInfo
     }
 
     inner class VH(private val binding: ItemAppBinding) : RecyclerView.ViewHolder(binding.root) {
@@ -31,6 +34,32 @@ class AppAdapter(
             binding.bucketBadge.text = item.bucket.label
             val bg = binding.bucketBadge.background.mutate() as? GradientDrawable
             bg?.setColor(ContextCompat.getColor(binding.root.context, item.bucket.colorRes))
+
+            val p = item.pushInfo
+            binding.tagFcm.visibility = if (p.supportsFcm) View.VISIBLE else View.GONE
+            if (p.supportsFcm) {
+                (binding.tagFcm.background.mutate() as? GradientDrawable)
+                    ?.setColor(Color.parseColor("#1565C0"))
+            }
+
+            binding.tagMiPush.visibility = if (p.supportsMiPush) View.VISIBLE else View.GONE
+            if (p.supportsMiPush) {
+                (binding.tagMiPush.background.mutate() as? GradientDrawable)
+                    ?.setColor(Color.parseColor("#EF6C00"))
+            }
+
+            val warningText = when {
+                p.hasDisabledPushComponent -> "推送组件已禁用"
+                p.supportsAnyPush && !p.notificationsGranted -> "通知权限关闭"
+                else -> null
+            }
+            binding.tagWarning.visibility = if (warningText != null) View.VISIBLE else View.GONE
+            if (warningText != null) {
+                binding.tagWarning.text = warningText
+                (binding.tagWarning.background.mutate() as? GradientDrawable)
+                    ?.setColor(Color.parseColor("#C62828"))
+            }
+
             binding.root.setOnClickListener { onItemClick(item) }
         }
     }

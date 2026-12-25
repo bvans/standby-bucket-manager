@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/tab_buckets"
+        android:icon="@android:drawable/ic_menu_manage"
+        android:title="待机分组" />
+    <item
+        android:id="@+id/tab_fcm"
+        android:icon="@android:drawable/ic_popup_reminder"
+        android:title="推送诊断" />
+</menu>

@@ -100,4 +100,9 @@ object ShizukuShell {
 
     fun setRunAnyInBackground(pkg: String, mode: String): ShellResult =
         exec("appops set --user 0 '$pkg' RUN_ANY_IN_BACKGROUND $mode")
+
+    fun enableComponent(pkg: String, component: String): ShellResult {
+        val full = if (component.contains("/")) component else "$pkg/$component"
+        return exec("pm enable --user 0 '$full'")
+    }
 }
