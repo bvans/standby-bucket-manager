@@ -58,15 +58,9 @@ object ShizukuShell {
     }
 
     fun fetchAllBuckets(): Map<String, Int> {
-        val script = """
-            for p in ${'$'}(pm list packages --user 0 | cut -d: -f2); do
-              b=${'$'}(am get-standby-bucket --user 0 "${'$'}p" 2>/dev/null)
-              case "${'$'}b" in
-                [0-9]*) echo "${'$'}p=${'$'}b" ;;
-              esac
-            done
-        """.trimIndent()
-        val res = exec(script)
+        // Parse all buckets in a single dumpsys usagestats call (~0.3s vs 20s+ looping `am`)
+        val cmd = """dumpsys usagestats | awk '/^User 0 App Standby States:/{s=1; next} /^User [1-9]/{s=0} s && /package=/ && /bucket=/{p=""; b=""; for(i=1;i<=NF;i++){if($i~/^package=/){p=$i; sub(/^package=/,"",p)} else if($i~/^bucket=/){b=$i; sub(/^bucket=/,"",b)}} if(p!="" && b!="") print p "=" b}'"""
+        val res = exec(cmd)
         val map = HashMap<String, Int>()
         res.output.lineSequence().forEach { line ->
             val idx = line.indexOf('=')

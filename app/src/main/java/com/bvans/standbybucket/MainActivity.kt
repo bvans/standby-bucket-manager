@@ -15,6 +15,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.bvans.standbybucket.databinding.ActivityMainBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
@@ -25,6 +27,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: AppAdapter
 
     private var allApps: List<AppItem> = emptyList()
+    private val labelCache = HashMap<String, String>()
+    private val iconCache = HashMap<String, android.graphics.drawable.Drawable?>()
     private var fcmStatus: FcmStatus = FcmStatus()
     private var selectedBucketCode: Int? = null
     private var pushFilterMode: Int = PUSH_FILTER_ALL
@@ -189,30 +193,47 @@ class MainActivity : AppCompatActivity() {
         binding.swipeRefresh.isRefreshing = true
         lifecycleScope.launch {
             val (loadedFcm, loadedApps) = withContext(Dispatchers.IO) {
-                val fcm = FcmInspector.fetchSystemFcmStatus()
-                val buckets = ShizukuShell.fetchAllBuckets()
-                val pushMap = FcmInspector.inspectAllAppsPushSupport(packageManager)
-                val pm = packageManager
-                val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                    .map { info ->
-                        val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
-                            (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
-                        val code = buckets[info.packageName] ?: -1
-                        AppItem(
-                            packageName = info.packageName,
-                            label = pm.getApplicationLabel(info).toString(),
-                            icon = runCatching { pm.getApplicationIcon(info) }.getOrNull(),
-                            isSystem = isSystem,
-                            bucket = StandbyBucket.fromCode(code),
-                            pushInfo = pushMap[info.packageName] ?: PushInfo()
+                coroutineScope {
+                    val fcmDeferred = async { FcmInspector.fetchSystemFcmStatus() }
+                    val bucketsDeferred = async { ShizukuShell.fetchAllBuckets() }
+                    val pushDeferred = async { FcmInspector.inspectAllAppsPushSupport(packageManager) }
+                    val pm = packageManager
+                    val installed = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+
+                    val buckets = bucketsDeferred.await()
+                    val pushMap = pushDeferred.await()
+                    val fcm = fcmDeferred.await()
+
+                    val apps = installed
+                        .map { info ->
+                            val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                                (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+                            val code = buckets[info.packageName] ?: -1
+                            val label = labelCache.getOrPut(info.packageName) {
+                                pm.getApplicationLabel(info).toString()
+                            }
+                            val icon = if (iconCache.containsKey(info.packageName)) {
+                                iconCache[info.packageName]
+                            } else {
+                                runCatching { pm.getApplicationIcon(info) }.getOrNull()
+                                    .also { iconCache[info.packageName] = it }
+                            }
+                            AppItem(
+                                packageName = info.packageName,
+                                label = label,
+                                icon = icon,
+                                isSystem = isSystem,
+                                bucket = StandbyBucket.fromCode(code),
+                                pushInfo = pushMap[info.packageName] ?: PushInfo()
+                            )
+                        }
+                        .sortedWith(
+                            compareByDescending<AppItem> { it.pushInfo.hasDisabledPushComponent }
+                                .thenBy { it.isSystem }
+                                .thenBy { it.label.lowercase() }
                         )
-                    }
-                    .sortedWith(
-                        compareByDescending<AppItem> { it.pushInfo.hasDisabledPushComponent }
-                            .thenBy { it.isSystem }
-                            .thenBy { it.label.lowercase() }
-                    )
-                fcm to apps
+                    fcm to apps
+                }
             }
             fcmStatus = loadedFcm
             allApps = loadedApps
