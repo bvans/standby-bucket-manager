@@ -10,6 +10,6 @@
     <string name="btn_refresh">刷新</string>
     <string name="filter_all">全部</string>
     <string name="menu_help">分组说明</string>
-    <string name="bucket_help_title">Standby Bucket 分组说明</string>
-    <string name="bucket_help_body">系统（UsageStatsService）会根据使用频率、最近打开时间和通知交互动态调整分组，手动修改并非永久锁死。\n\n• EXEMPTED (5)：系统豁免 / 在 Doze 白名单内，不受待机分组限制（仅只读展示）。\n\n• ACTIVE (10) — 活跃：正在使用或刚使用过，后台任务、闹钟和网络几乎不限制。\n\n• WORKING_SET (20) — 常用：几乎每天打开的应用，兼顾省电与推送（推荐给微信、闲鱼、银行等）。\n\n• FREQUENT (30) — 较常使用：一周打开几次，会适度延迟后台任务与网络。\n\n• RARE (40) — 极少使用：很久未打开，严格限制后台并可能触发 APP_STANDBY 断网。\n\n• RESTRICTED (45) — 受限：最严格限制，后台任务、闹钟和联网被大幅压制（适合不希望后台运行的 App）。\n\n提示：若要查看或调整应用能否在后台运行，可点击应用在弹窗中切换 RUN_ANY_IN_BACKGROUND（allow / ignore）。</string>
+    <string name="bucket_help_title">Standby Bucket 分组说明与影响</string>
+    <string name="bucket_help_body">设置待机分组会直接影响 Android 在息屏/后台时对该应用的「后台任务、闹钟、联网、推送延迟」的限制强度：\n\n• EXEMPTED (5) 系统豁免\n  效果：完全不受待机限制（通常因处于 Doze 白名单或系统特权）。\n  影响：推送最及时，但后台耗电可能偏高（仅只读展示）。\n\n• ACTIVE (10) 活跃\n  效果：后台任务、闹钟、联网均不延迟或几乎不限制。\n  影响：消息/任务最及时，但耗电也相对最高；适合正在使用或必须实时响应的应用。\n\n• WORKING_SET (20) 常用（推荐）\n  效果：允许后台联网和大部分任务，仅轻微延迟非紧急任务。\n  影响：既能保证大部分推送不丢（如闲鱼/微信/银行），又比 ACTIVE 更省电。\n\n• FREQUENT (30) 较常使用\n  效果：后台任务和定时闹钟被明显延后，仅在特定窗口批量执行。\n  影响：推送可能延迟（走系统统一推送通道 MiPush/FCM 的影响较小），省电效果较明显。\n\n• RARE (40) 极少使用\n  效果：大幅推迟后台任务与闹钟，并可能触发 APP_STANDBY 限制后台联网。\n  影响：省电强，但容易导致自有长连接断连、收不到消息或延迟很久。\n\n• RESTRICTED (45) 受限\n  效果：最严格限制，后台任务/闹钟/联网会被长时间压制。\n  影响：最省电，但切后台后基本无法自主联网或收消息；适合不希望后台运行的工具/低频应用。\n\n重要提示：\n1. 分组不是永久锁死：你频繁打开某应用时系统会自动上调，长期不用时系统也会自动下调。\n2. 若某应用仍收不到推送，除调高分组外，还需检查它的 RUN_ANY_IN_BACKGROUND 是否为 allow 以及推送组件是否开启。</string>
 </resources>
