@@ -80,7 +80,7 @@ object FcmInspector {
 
         // Legacy GCM/FCM receiver
         val gcmIntent = Intent("com.google.android.c2dm.intent.RECEIVE")
-        pm.queryIntentReceivers(gcmIntent, flags).forEach { ri ->
+        pm.queryBroadcastReceivers(gcmIntent, flags).forEach { ri ->
             val ai = ri.activityInfo ?: return@forEach
             fcmPackages.add(ai.packageName)
             if (!ai.enabled) {
@@ -94,7 +94,7 @@ object FcmInspector {
             "com.xiaomi.mipush.MESSAGE_ARRIVED"
         )
         miPushActions.forEach { action ->
-            pm.queryIntentReceivers(Intent(action), flags).forEach { ri ->
+            pm.queryBroadcastReceivers(Intent(action), flags).forEach { ri ->
                 val ai = ri.activityInfo ?: return@forEach
                 miPushPackages.add(ai.packageName)
                 if (!ai.enabled) {
