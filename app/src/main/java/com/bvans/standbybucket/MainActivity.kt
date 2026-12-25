@@ -66,7 +66,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        adapter = AppAdapter { item -> showEditDialog(item) }
+        adapter = AppAdapter(
+            onRowClick = { item -> showEditDialog(item) },
+            onFcmClick = { item -> showFcmDetailDialog(item) },
+            onMiPushClick = { item -> showMiPushDetailDialog(item) },
+            onWarningClick = { item -> showWarningDialog(item) }
+        )
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
         binding.recyclerView.adapter = adapter
 
@@ -153,7 +158,8 @@ class MainActivity : AppCompatActivity() {
                 binding.statusCard.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_warn_bg))
             }
             else -> {
-                binding.statusText.setText(R.string.shizuku_ready)
+                val rootSuffix = if (RootShell.hasRoot()) " · Root 已就绪" else " · ADB 模式"
+                binding.statusText.text = "Shizuku 已就绪$rootSuffix（点击标签查看详情）"
                 binding.actionButton.setText(R.string.btn_refresh)
                 binding.statusCard.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_ok_bg))
             }
@@ -306,6 +312,128 @@ class MainActivity : AppCompatActivity() {
             )
             .setPositiveButton("明白了", null)
             .show()
+    }
+
+    private fun showFcmDetailDialog(item: AppItem) {
+        if (!ShizukuShell.hasPermission()) {
+            Toast.makeText(this, R.string.shizuku_not_granted, Toast.LENGTH_SHORT).show()
+            return
+        }
+        lifecycleScope.launch {
+            val (detail, bgMode) = withContext(Dispatchers.IO) {
+                PushTokenInspector.inspectFcmDetail(item.packageName) to
+                    ShizukuShell.getRunAnyInBackground(item.packageName)
+            }
+            val msg = buildString {
+                appendLine("应用：${item.label} (${item.packageName})")
+                appendLine("模式：${if (detail.hasRoot) "Root（已读取本地信息）" else "Shizuku ADB（无 Root）"}")
+                appendLine()
+                appendLine("【系统 FCM 通道】")
+                appendLine("连接：${if (fcmStatus.connected) "已连接 (${fcmStatus.endpoint})" else "未连接"}")
+                appendLine("在线时长：${fcmStatus.connectTime} · 重连：${fcmStatus.connects} 次 · 失败：${fcmStatus.failedLogins} 次")
+                appendLine("心跳：${fcmStatus.heartbeat}")
+                appendLine("GMS 白名单：${if (fcmStatus.gmsInDozeWhitelist) "已加入" else "未加入"}")
+                appendLine()
+                appendLine("【该应用状态】")
+                appendLine("通知权限：${if (item.pushInfo.notificationsGranted) "已开启" else "已关闭"}")
+                appendLine("待机分组：${item.bucket.label}")
+                appendLine("后台运行(RUN_ANY_IN_BACKGROUND)：$bgMode")
+                if (detail.hasRoot) {
+                    appendLine()
+                    appendLine("【本地 FCM Token 信息】")
+                    appendLine("本地 Token：${if (detail.hasToken) detail.tokenPreview else "未检测到"}")
+                    appendLine("创建/刷新时间：${detail.tokenTimestamp}")
+                }
+                appendLine()
+                append(detail.rawHint)
+            }
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("FCM 推送详情")
+                .setMessage(msg)
+                .setPositiveButton("知道了", null)
+                .setNeutralButton("修改待机分组") { _, _ -> showEditDialog(item) }
+                .show()
+        }
+    }
+
+    private fun showMiPushDetailDialog(item: AppItem) {
+        if (!ShizukuShell.hasPermission()) {
+            Toast.makeText(this, R.string.shizuku_not_granted, Toast.LENGTH_SHORT).show()
+            return
+        }
+        lifecycleScope.launch {
+            val (detail, bgMode) = withContext(Dispatchers.IO) {
+                PushTokenInspector.inspectMiPushDetail(item.packageName) to
+                    ShizukuShell.getRunAnyInBackground(item.packageName)
+            }
+            val msg = buildString {
+                appendLine("应用：${item.label} (${item.packageName})")
+                appendLine("模式：${if (detail.hasRoot) "Root（已读取本地信息）" else "Shizuku ADB（无 Root）"}")
+                appendLine()
+                appendLine("【系统小米推送 (xmsf)】")
+                appendLine("进程状态：${if (detail.xmsfRunning) "运行中" else "未运行"}")
+                appendLine("Doze 白名单：${if (detail.xmsfWhitelisted) "已加入" else "未加入"}")
+                appendLine()
+                appendLine("【该应用状态】")
+                appendLine("通知权限：${if (item.pushInfo.notificationsGranted) "已开启" else "已关闭"}")
+                appendLine("待机分组：${item.bucket.label}")
+                appendLine("后台运行(RUN_ANY_IN_BACKGROUND)：$bgMode")
+                if (detail.hasRoot) {
+                    appendLine()
+                    appendLine("【本地 MiPush 注册信息】")
+                    appendLine("regId：${if (detail.hasRegId) detail.regIdPreview else "未检测到"}")
+                    appendLine("最后更新：${detail.lastUpdated}")
+                }
+                appendLine()
+                append(detail.rawHint)
+            }
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("MiPush 推送详情")
+                .setMessage(msg)
+                .setPositiveButton("知道了", null)
+                .setNeutralButton("修改待机分组") { _, _ -> showEditDialog(item) }
+                .show()
+        }
+    }
+
+    private fun showWarningDialog(item: AppItem) {
+        val p = item.pushInfo
+        if (p.hasDisabledPushComponent) {
+            val msg = buildString {
+                appendLine("「推送组件已禁用」是指该应用负责接收推送的后台服务或广播接收器被手动/系统禁用（出现在 disabledComponents 中），可能会导致收不到消息。")
+                appendLine()
+                appendLine("当前被禁用的组件：")
+                p.disabledPushComponents.forEach { appendLine("• $it") }
+                appendLine()
+                append("提示：如果你平时不需要这个应用的推送，可以保持禁用；若像闲鱼一样收不到消息，点击下方按钮一键恢复。")
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("${item.label} · 推送组件已禁用")
+                .setMessage(msg)
+                .setPositiveButton("一键启用全部") { _, _ ->
+                    lifecycleScope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            p.disabledPushComponents.all { comp ->
+                                ShizukuShell.enableComponent(item.packageName, comp).exitCode == 0
+                            }
+                        }
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (ok) "已启用全部被禁用的推送组件" else "部分组件启用失败",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        loadAllData()
+                    }
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        } else {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("${item.label} · 通知权限已关闭")
+                .setMessage("该应用支持推送，但 Android 通知权限 (POST_NOTIFICATIONS) 当前是关闭状态。请前往系统「应用信息 → 通知管理」开启。")
+                .setPositiveButton("知道了", null)
+                .show()
+        }
     }
 
     private fun showEditDialog(item: AppItem) {

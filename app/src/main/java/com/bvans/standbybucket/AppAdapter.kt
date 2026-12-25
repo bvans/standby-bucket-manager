@@ -12,7 +12,10 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bvans.standbybucket.databinding.ItemAppBinding
 
 class AppAdapter(
-    private val onItemClick: (AppItem) -> Unit
+    private val onRowClick: (AppItem) -> Unit,
+    private val onFcmClick: (AppItem) -> Unit,
+    private val onMiPushClick: (AppItem) -> Unit,
+    private val onWarningClick: (AppItem) -> Unit
 ) : ListAdapter<AppItem, AppAdapter.VH>(Diff) {
 
     object Diff : DiffUtil.ItemCallback<AppItem>() {
@@ -40,12 +43,18 @@ class AppAdapter(
             if (p.supportsFcm) {
                 (binding.tagFcm.background.mutate() as? GradientDrawable)
                     ?.setColor(Color.parseColor("#1565C0"))
+                binding.tagFcm.setOnClickListener { onFcmClick(item) }
+            } else {
+                binding.tagFcm.setOnClickListener(null)
             }
 
             binding.tagMiPush.visibility = if (p.supportsMiPush) View.VISIBLE else View.GONE
             if (p.supportsMiPush) {
                 (binding.tagMiPush.background.mutate() as? GradientDrawable)
                     ?.setColor(Color.parseColor("#EF6C00"))
+                binding.tagMiPush.setOnClickListener { onMiPushClick(item) }
+            } else {
+                binding.tagMiPush.setOnClickListener(null)
             }
 
             val warningText = when {
@@ -58,9 +67,13 @@ class AppAdapter(
                 binding.tagWarning.text = warningText
                 (binding.tagWarning.background.mutate() as? GradientDrawable)
                     ?.setColor(Color.parseColor("#C62828"))
+                binding.tagWarning.setOnClickListener { onWarningClick(item) }
+            } else {
+                binding.tagWarning.setOnClickListener(null)
             }
 
-            binding.root.setOnClickListener { onItemClick(item) }
+            binding.bucketBadge.setOnClickListener { onRowClick(item) }
+            binding.root.setOnClickListener { onRowClick(item) }
         }
     }
 
