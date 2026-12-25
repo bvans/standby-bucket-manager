@@ -1,0 +1,103 @@
+package com.bvans.standbybucket
+
+import android.content.pm.PackageManager
+import rikka.shizuku.Shizuku
+import java.io.BufferedReader
+import java.io.InputStreamReader
+
+data class ShellResult(val exitCode: Int, val output: String, val error: String)
+
+object ShizukuShell {
+    private val newProcessMethod by lazy {
+        Shizuku::class.java.getDeclaredMethod(
+            "newProcess",
+            Array<String>::class.java,
+            Array<String>::class.java,
+            String::class.java
+        ).apply { isAccessible = true }
+    }
+
+    fun isAvailable(): Boolean = try {
+        Shizuku.pingBinder()
+    } catch (_: Throwable) {
+        false
+    }
+
+    fun hasPermission(): Boolean = try {
+        isAvailable() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+    } catch (_: Throwable) {
+        false
+    }
+
+    fun exec(command: String): ShellResult {
+        val proc = newProcessMethod.invoke(
+            null,
+            arrayOf("sh", "-c", command),
+            null,
+            null
+        ) as Process
+
+        val outBuf = StringBuilder()
+        val errBuf = StringBuilder()
+        val outThread = Thread {
+            BufferedReader(InputStreamReader(proc.inputStream)).use { r ->
+                r.forEachLine { outBuf.append(it).append('\n') }
+            }
+        }
+        val errThread = Thread {
+            BufferedReader(InputStreamReader(proc.errorStream)).use { r ->
+                r.forEachLine { errBuf.append(it).append('\n') }
+            }
+        }
+        outThread.start()
+        errThread.start()
+        val code = proc.waitFor()
+        outThread.join()
+        errThread.join()
+        return ShellResult(code, outBuf.toString().trim(), errBuf.toString().trim())
+    }
+
+    fun fetchAllBuckets(): Map<String, Int> {
+        val script = """
+            for p in ${'$'}(pm list packages --user 0 | cut -d: -f2); do
+              b=${'$'}(am get-standby-bucket --user 0 "${'$'}p" 2>/dev/null)
+              case "${'$'}b" in
+                [0-9]*) echo "${'$'}p=${'$'}b" ;;
+              esac
+            done
+        """.trimIndent()
+        val res = exec(script)
+        val map = HashMap<String, Int>()
+        res.output.lineSequence().forEach { line ->
+            val idx = line.indexOf('=')
+            if (idx > 0) {
+                val pkg = line.substring(0, idx).trim()
+                val code = line.substring(idx + 1).trim().toIntOrNull()
+                if (code != null) map[pkg] = code
+            }
+        }
+        return map
+    }
+
+    fun getBucket(pkg: String): Int {
+        val res = exec("am get-standby-bucket --user 0 '$pkg'")
+        return res.output.trim().toIntOrNull() ?: -1
+    }
+
+    fun setBucket(pkg: String, bucket: StandbyBucket): ShellResult =
+        exec("am set-standby-bucket --user 0 '$pkg' ${bucket.cliName}")
+
+    fun getRunAnyInBackground(pkg: String): String {
+        val res = exec("appops get --user 0 '$pkg' RUN_ANY_IN_BACKGROUND")
+        val out = res.output
+        return when {
+            out.contains("ignore", ignoreCase = true) -> "ignore"
+            out.contains("deny", ignoreCase = true) -> "deny"
+            out.contains("allow", ignoreCase = true) -> "allow"
+            else -> "default"
+        }
+    }
+
+    fun setRunAnyInBackground(pkg: String, mode: String): ShellResult =
+        exec("appops set --user 0 '$pkg' RUN_ANY_IN_BACKGROUND $mode")
+}

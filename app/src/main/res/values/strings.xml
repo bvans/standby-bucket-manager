@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Standby Bucket Manager</string>
+    <string name="search_hint">搜索应用名称或包名…</string>
+    <string name="show_system_apps">显示系统应用</string>
+    <string name="shizuku_not_running">Shizuku 未运行，请先启动 Shizuku</string>
+    <string name="shizuku_not_granted">未获得 Shizuku 授权，点击请求授权</string>
+    <string name="shizuku_ready">Shizuku 已就绪 · 点击应用修改待机分组</string>
+    <string name="btn_grant">授权</string>
+    <string name="btn_refresh">刷新</string>
+    <string name="filter_all">全部</string>
+</resources>

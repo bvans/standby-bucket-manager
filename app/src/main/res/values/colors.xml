@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bucket_exempted">#1E88E5</color>
+    <color name="bucket_active">#2E7D32</color>
+    <color name="bucket_working_set">#00897B</color>
+    <color name="bucket_frequent">#F9A825</color>
+    <color name="bucket_rare">#EF6C00</color>
+    <color name="bucket_restricted">#C62828</color>
+    <color name="bucket_unknown">#757575</color>
+    <color name="status_ok_bg">#E8F5E9</color>
+    <color name="status_warn_bg">#FFF3E0</color>
+</resources>
