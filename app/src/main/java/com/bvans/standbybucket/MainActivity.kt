@@ -46,6 +46,16 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        binding.toolbar.inflateMenu(R.menu.main_menu)
+        binding.toolbar.setOnMenuItemClickListener { menuItem ->
+            if (menuItem.itemId == R.id.action_help) {
+                showHelpDialog()
+                true
+            } else {
+                false
+            }
+        }
+
         adapter = AppAdapter { item -> showEditDialog(item) }
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
         binding.recyclerView.adapter = adapter
@@ -155,6 +165,14 @@ class MainActivity : AppCompatActivity() {
         }
         adapter.submitList(filtered)
         binding.countText.text = "显示 ${filtered.size} / ${allApps.size} 个应用"
+    }
+
+    private fun showHelpDialog() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.bucket_help_title)
+            .setMessage(R.string.bucket_help_body)
+            .setPositiveButton("知道了", null)
+            .show()
     }
 
     private fun showEditDialog(item: AppItem) {
