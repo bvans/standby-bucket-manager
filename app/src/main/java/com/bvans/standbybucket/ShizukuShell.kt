@@ -59,15 +59,27 @@ object ShizukuShell {
 
     fun fetchAllBuckets(): Map<String, Int> {
         // Parse all buckets in a single dumpsys usagestats call (~0.3s vs 20s+ looping `am`)
-        val cmd = """dumpsys usagestats | awk '/^User 0 App Standby States:/{s=1; next} /^User [1-9]/{s=0} s && /package=/ && /bucket=/{p=""; b=""; for(i=1;i<=NF;i++){if($i~/^package=/){p=$i; sub(/^package=/,"",p)} else if($i~/^bucket=/){b=$i; sub(/^bucket=/,"",b)}} if(p!="" && b!="") print p "=" b}'"""
-        val res = exec(cmd)
+        val res = exec("dumpsys usagestats")
         val map = HashMap<String, Int>()
+        var inUser0States = false
+        val pkgRegex = Regex("""package=([^\s]+)""")
+        val bucketRegex = Regex("""bucket=(\d+)""")
         res.output.lineSequence().forEach { line ->
-            val idx = line.indexOf('=')
-            if (idx > 0) {
-                val pkg = line.substring(0, idx).trim()
-                val code = line.substring(idx + 1).trim().toIntOrNull()
-                if (code != null) map[pkg] = code
+            val trimmed = line.trim()
+            when {
+                trimmed.startsWith("User 0 App Standby States:") -> {
+                    inUser0States = true
+                    return@forEach
+                }
+                trimmed.startsWith("User ") && !trimmed.startsWith("User 0 ") -> {
+                    inUser0States = false
+                    return@forEach
+                }
+            }
+            if (inUser0States && trimmed.startsWith("package=") && trimmed.contains("bucket=")) {
+                val pkg = pkgRegex.find(trimmed)?.groupValues?.getOrNull(1)
+                val code = bucketRegex.find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                if (pkg != null && code != null) map[pkg] = code
             }
         }
         return map
